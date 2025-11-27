@@ -1,0 +1,429 @@
+# 1.1 Kütüphanelerin İçe Aktarılması
+import os
+import cv2
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+from PIL import Image
+import random
+import zipfile # Added for unzipping
+
+# Grafiklerin satır içi görünmesi için
+%matplotlib inline
+
+# --- AYARLAR ---
+# Veri setinizin olduğu ana klasör yolunu buraya yazın.
+# Örneğin: '/content/skin-cancer9-classesisic/Skin cancer ISIC The International Skin Imaging Collaboration/Train'
+dataset_zip_path = '/content/drive/MyDrive/Görsel işleme.zip'
+extract_path = '/content/extracted_dataset' # New extraction path
+
+# Check if the zip file exists
+if not os.path.exists(dataset_zip_path):
+    print(f"Hata: ZIP dosyası bulunamadı: {dataset_zip_path}")
+else:
+    # Create extraction directory if it doesn't exist
+    os.makedirs(extract_path, exist_ok=True)
+
+    # Unzip the file
+    with zipfile.ZipFile(dataset_zip_path, 'r') as zip_ref:
+        zip_ref.extractall(extract_path)
+    print(f"ZIP dosyası '{dataset_zip_path}' şuraya çıkarıldı: '{extract_path}'")
+
+# Update dataset_path to the extracted directory
+dataset_path = extract_path
+
+# 1.2 Veri Setinin Yüklenmesi
+image_paths = []
+# Klasör içindeki tüm resim dosyalarını bulalım
+# Check if the extracted path exists and is a directory
+if os.path.exists(dataset_path) and os.path.isdir(dataset_path):
+    for root, dirs, files in os.walk(dataset_path):
+        for file in files:
+            if file.lower().endswith(('.png', '.jpg', '.jpeg')):
+                image_paths.append(os.path.join(root, file))
+else:
+    print(f"Hata: Çıkarılan veri seti dizini bulunamadı veya geçerli değil: {dataset_path}")
+
+# DataFrame oluşturma
+train_df = pd.DataFrame({'path': image_paths})
+
+print(f"İlk 5 Satır:\n{train_df.head()}")
+print(f"Toplam Görüntü Sayısı: {len(train_df)}")
+
+# 1.3 Veri Özelliklerinin İncelenmesi
+def analyze_images(df, num_samples=5):
+    print("\n--- Örnek Görüntü Analizi ---")
+    if df.empty:
+        print("DataFrame boş. Analiz edilecek görüntü yok.")
+        return
+
+    for i in range(min(num_samples, len(df))):
+        img_path = df.iloc[i]['path']
+        img = cv2.imread(img_path)
+
+        if img is None:
+            print(f"Uyarı: Görüntü okunamadı: {img_path}")
+            continue
+
+        # Dosya boyutu (KB cinsinden)
+        file_size = os.path.getsize(img_path) / 1024
+
+        print(f"Dosya: {os.path.basename(img_path)}")
+        print(f"Çözünürlük (Yükseklik, Genişlik): {img.shape[:2]}")
+        print(f"Kanal Sayısı: {img.shape[2] if len(img.shape) > 2 else 1}")
+        print(f"Dosya Boyutu: {file_size:.2f} KB")
+        print("-" * 30)
+
+analyze_images(train_df)
+
+# 2. Görüntü Yükleme, Görselleştirme ve İstatistikler
+# 2.1 Rastgele 9 Görüntü Seçme
+if not train_df.empty and len(train_df) >= 9:
+    random_indices = random.sample(range(len(train_df)), 9)
+    selected_paths = train_df.iloc[random_indices]['path'].values
+
+    plt.figure(figsize=(15, 20))
+
+    for idx, img_path in enumerate(selected_paths):
+        # Görüntüyü oku (OpenCV BGR okur, RGB'ye çevir)
+        img_bgr = cv2.imread(img_path)
+        if img_bgr is None:
+            print(f"Uyarı: Görselleştirme için görüntü okunamadı: {img_path}")
+            continue
+        img_rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
+        img_gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+
+        # 2.2 İstatistiksel Özellikler
+        # RGB İstatistikleri
+        rgb_mean = np.mean(img_rgb)
+        rgb_std = np.std(img_rgb)
+        rgb_min = np.min(img_rgb)
+        rgb_max = np.max(img_rgb)
+
+        # Grayscale İstatistikleri
+        gray_mean = np.mean(img_gray)
+        gray_std = np.std(img_gray)
+        gray_min = np.min(img_gray)
+        gray_max = np.max(img_gray)
+
+        # Görselleştirme (Yan yana)
+        # RGB Plot
+        plt.subplot(9, 4, idx*4 + 1)
+        plt.imshow(img_rgb)
+        plt.title(f"RGB\nμ={rgb_mean:.1f}, σ={rgb_std:.1f}")
+        plt.axis('off')
+
+        # RGB Histogram
+        plt.subplot(9, 4, idx*4 + 2)
+        colors = ('r', 'g', 'b')
+        for i, color in enumerate(colors):
+            hist = cv2.calcHist([img_rgb], [i], None, [256], [0, 256])
+            plt.plot(hist, color=color)
+        plt.title("RGB Hist")
+
+        # Grayscale Plot
+        plt.subplot(9, 4, idx*4 + 3)
+        plt.imshow(img_gray, cmap='gray')
+        plt.title(f"Gray\nμ={gray_mean:.1f}, σ={gray_std:.1f}")
+        plt.axis('off')
+
+        # Grayscale Histogram
+        plt.subplot(9, 4, idx*4 + 4)
+        hist_gray = cv2.calcHist([img_gray], [0], None, [256], [0, 256])
+        plt.plot(hist_gray, color='k')
+        plt.title("Gray Hist")
+
+    plt.tight_layout()
+    plt.show()
+elif not train_df.empty and len(train_df) < 9:
+    print(f"Uyarı: Görselleştirme için yeterli görüntü yok. Sadece {len(train_df)} görüntü bulundu.")
+else:
+    print("Uyarı: Görselleştirilecek görüntü bulunamadı.")
+# --- 3. Görüntü İşleme ve İyileştirme Fonksiyonları ---
+
+def contrast_stretching(img):
+    """
+    3.1 Kontrast Germe (Min-Max Stretching) [cite: 48-50]
+    Formül: New_Pixel = (Pixel - Min) * (255 / (Max - Min))
+    """
+    # RGB ise her kanala ayrı, Grayscale ise tek kanala uygulanır
+    if len(img.shape) == 3: # RGB
+        b, g, r = cv2.split(img)
+        b = cv2.normalize(b, None, 0, 255, cv2.NORM_MINMAX)
+        g = cv2.normalize(g, None, 0, 255, cv2.NORM_MINMAX)
+        r = cv2.normalize(r, None, 0, 255, cv2.NORM_MINMAX)
+        return cv2.merge((b, g, r))
+    else: # Grayscale
+        return cv2.normalize(img, None, 0, 255, cv2.NORM_MINMAX)
+
+def histogram_equalization_rgb(img_rgb):
+    """
+    3.2 RGB için Histogram Eşitleme (YCrCb Yöntemi)
+    """
+    # 1. RGB -> YCrCb dönüşümü
+    img_ycrcb = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2YCrCb)
+
+    # 2. Kanalları ayır (Y: Luminance/Parlaklık, Cr, Cb)
+    y, cr, cb = cv2.split(img_ycrcb)
+
+    # 3. Sadece Y kanalına histogram eşitleme uygula [cite: 55]
+    y_eq = cv2.equalizeHist(y)
+
+    # 4. Kanalları birleştir
+    img_ycrcb_eq = cv2.merge((y_eq, cr, cb))
+
+    # 5. Tekrar RGB'ye dönüştür
+    return cv2.cvtColor(img_ycrcb_eq, cv2.COLOR_YCrCb2RGB)
+
+def adjust_gamma(image, gamma=1.0):
+    """
+    3.3 Gamma Düzeltme [cite: 59]
+    """
+    invGamma = 1.0 / gamma
+    # Lookup Table (LUT) oluşturma
+    table = np.array([((i / 255.0) ** invGamma) * 255
+                      for i in np.arange(0, 256)]).astype("uint8")
+    # LUT'u görüntüye uygulama
+    return cv2.LUT(image, table)
+
+# --- Uygulama ve Görselleştirme ---
+
+# Analiz için rastgele 1 görüntü seçelim
+sample_idx = random.randint(0, len(train_df)-1)
+sample_path = train_df.iloc[sample_idx]['path']
+
+# Orijinal Görüntüler
+original_bgr = cv2.imread(sample_path)
+original_rgb = cv2.cvtColor(original_bgr, cv2.COLOR_BGR2RGB)
+original_gray = cv2.cvtColor(original_bgr, cv2.COLOR_BGR2GRAY)
+
+# 1. Kontrast Germe Uygulama [cite: 48]
+stretch_rgb = contrast_stretching(original_rgb)
+stretch_gray = contrast_stretching(original_gray)
+
+# 2. Histogram Eşitleme Uygulama [cite: 52]
+# RGB için özel fonksiyonumuzu kullanıyoruz
+equalized_rgb = histogram_equalization_rgb(original_rgb)
+# Grayscale için doğrudan OpenCV fonksiyonu [cite: 58]
+equalized_gray = cv2.equalizeHist(original_gray)
+
+# 3. Gamma Düzeltme (0.5, 1.0, 2.0) [cite: 60]
+gammas = [0.5, 1.0, 2.0]
+gamma_corrected_rgb = [adjust_gamma(original_rgb, g) for g in gammas]
+gamma_corrected_gray = [adjust_gamma(original_gray, g) for g in gammas]
+
+# --- Çizim (Plotting) ---
+plt.figure(figsize=(18, 12))
+
+# Satır 1: Orijinal ve Stretching Karşılaştırması
+titles_row1 = ['Orijinal RGB', 'Stretching RGB', 'Orijinal Gray', 'Stretching Gray']
+images_row1 = [original_rgb, stretch_rgb, original_gray, stretch_gray]
+
+for i in range(4):
+    plt.subplot(3, 4, i+1)
+    if i < 2: plt.imshow(images_row1[i])
+    else: plt.imshow(images_row1[i], cmap='gray')
+    plt.title(titles_row1[i])
+    plt.axis('off')
+
+# Satır 2: Histogram Eşitleme
+titles_row2 = ['Orijinal RGB', 'Equalized (YCrCb) RGB', 'Orijinal Gray', 'Equalized Gray']
+images_row2 = [original_rgb, equalized_rgb, original_gray, equalized_gray]
+
+for i in range(4):
+    plt.subplot(3, 4, i+5)
+    if i < 2: plt.imshow(images_row2[i])
+    else: plt.imshow(images_row2[i], cmap='gray')
+    plt.title(titles_row2[i])
+    plt.axis('off')
+
+# Satır 3: Gamma Düzeltme (Sadece RGB Örnekleri)
+# Gamma etkisini göstermek için RGB versiyonlarını yan yana koyuyoruz
+plt.subplot(3, 4, 9); plt.imshow(original_rgb); plt.title("Orijinal")
+plt.axis('off')
+
+for i, g in enumerate(gammas):
+    plt.subplot(3, 4, 10+i)
+    plt.imshow(gamma_corrected_rgb[i])
+    plt.title(f"Gamma = {g}")
+    plt.axis('off')
+
+plt.tight_layout()
+plt.show()
+# --- 4. Gürültü Azaltma (Noise Reduction) ---
+
+# Çekirdek (Kernel) boyutu (Tek sayı olmalı, örn: 5, 7)
+k_size = 5
+
+# 4.1 Median Blur Uygulama [cite: 64-65]
+# Tuz-biber gürültüsünü (salt-and-pepper noise) temizlemede etkilidir.
+median_rgb = cv2.medianBlur(original_rgb, k_size)
+median_gray = cv2.medianBlur(original_gray, k_size)
+
+# 4.2 Gaussian Blur Uygulama [cite: 66-67]
+# Genel yumuşatma ve gürültü azaltma için kullanılır.
+# (k_size, k_size) kernel boyutu, 0 ise sigma x/y otomatik hesaplanır.
+gaussian_rgb = cv2.GaussianBlur(original_rgb, (k_size, k_size), 0)
+gaussian_gray = cv2.GaussianBlur(original_gray, (k_size, k_size), 0)
+
+# --- 5. Döndürme ve Ayna Çevirme (Rotation & Flipping) ---
+
+# 5.1 Rastgele Döndürme (0-10 derece arası) [cite: 72-74]
+angle = random.uniform(0, 10)
+rows, cols = original_gray.shape
+
+# Döndürme matrisini oluşturma
+M = cv2.getRotationMatrix2D((cols/2, rows/2), angle, 1)
+
+# Döndürme işlemini uygulama (warpAffine)
+rotated_rgb = cv2.warpAffine(original_rgb, M, (cols, rows))
+rotated_gray = cv2.warpAffine(original_gray, M, (cols, rows))
+
+# 5.2 Yatay Ayna Çevirme (Horizontal Flip) [cite: 75-76]
+# 1: Yatay, 0: Dikey, -1: Hem yatay hem dikey
+flipped_rgb = cv2.flip(original_rgb, 1)
+flipped_gray = cv2.flip(original_gray, 1)
+
+# --- Görselleştirme ---
+plt.figure(figsize=(18, 12))
+
+# Satır 1: Gürültü Azaltma (Blur) Karşılaştırması - RGB
+plt.subplot(3, 4, 1); plt.imshow(original_rgb); plt.title("Orijinal RGB")
+plt.axis('off')
+plt.subplot(3, 4, 2); plt.imshow(median_rgb); plt.title(f"Median Blur (k={k_size})")
+plt.axis('off')
+plt.subplot(3, 4, 3); plt.imshow(gaussian_rgb); plt.title(f"Gaussian Blur (k={k_size})")
+plt.axis('off')
+
+# Detay kaybını görmek için bir fark görüntüsü (Opsiyonel ama rapor için çok şık olur)
+diff_blur = cv2.absdiff(median_rgb, gaussian_rgb)
+plt.subplot(3, 4, 4); plt.imshow(diff_blur); plt.title("Median vs Gaussian Farkı")
+plt.axis('off')
+
+# Satır 2: Gürültü Azaltma (Blur) Karşılaştırması - Grayscale
+plt.subplot(3, 4, 5); plt.imshow(original_gray, cmap='gray'); plt.title("Orijinal Gray")
+plt.axis('off')
+plt.subplot(3, 4, 6); plt.imshow(median_gray, cmap='gray'); plt.title("Median Blur Gray")
+plt.axis('off')
+plt.subplot(3, 4, 7); plt.imshow(gaussian_gray, cmap='gray'); plt.title("Gaussian Blur Gray")
+plt.axis('off')
+
+# Satır 3: Döndürme ve Aynalama
+plt.subplot(3, 4, 9); plt.imshow(rotated_rgb); plt.title(f"Döndürülmüş ({angle:.2f}°)")
+plt.axis('off')
+plt.subplot(3, 4, 10); plt.imshow(flipped_rgb); plt.title("Yatay Flip (Ayna)")
+plt.axis('off')
+plt.subplot(3, 4, 11); plt.imshow(rotated_gray, cmap='gray'); plt.title(f"Döndürülmüş Gray")
+plt.axis('off')
+plt.subplot(3, 4, 12); plt.imshow(flipped_gray, cmap='gray'); plt.title("Yatay Flip Gray")
+plt.axis('off')
+
+plt.tight_layout()
+plt.show()
+
+print(f"Uygulanan rastgele dönüş açısı: {angle:.2f} derece")
+# --- 6. Frekans Alanında Filtreleme (FFT) ---
+
+def apply_fft_lowpass(image_gray, radius=30):
+    """
+    Grayscale görüntüye FFT ve Alçak Geçiren Filtre (Low Pass Filter) uygular.
+    """
+    # 1. Fourier Dönüşümü (2D FFT)
+    f = np.fft.fft2(image_gray)
+    fshift = np.fft.fftshift(f) # Sıfır frekans bileşenini merkeze taşı
+
+    # Görselleştirme için Magnitude Spectrum (Logaritmik ölçekte)
+    magnitude_spectrum = 20 * np.log(np.abs(fshift) + 1e-5)
+
+    # 2. Alçak Geçiren Filtre Maskesi (Merkez beyaz, çevre siyah)
+    rows, cols = image_gray.shape
+    crow, ccol = rows // 2, cols // 2
+
+    # Maske oluşturma
+    mask = np.zeros((rows, cols), np.uint8)
+    # Merkezden 'radius' kadar yarıçapı beyaz (1) yap
+    cv2.circle(mask, (ccol, crow), radius, 1, thickness=-1)
+
+    # 3. Maskeyi Frekans Uzayına Uygulama
+    fshift_filtered = fshift * mask
+
+    # Filtrelenmiş spektrum görseli
+    magnitude_spectrum_filtered = 20 * np.log(np.abs(fshift_filtered) + 1e-5)
+
+    # 4. Ters Fourier Dönüşümü (Inverse FFT)
+    f_ishift = np.fft.ifftshift(fshift_filtered)
+    img_back = np.fft.ifft2(f_ishift)
+    img_back = np.abs(img_back) # Karmaşık sayıdan gerçel sayıya dön
+
+    return magnitude_spectrum, magnitude_spectrum_filtered, img_back
+
+# Uygulama (FFT sadece Grayscale üzerinde anlamlıdır/yapılır)
+# RGB görüntüyü griye çevirerek başlayalım
+fft_gray_input = cv2.cvtColor(original_rgb, cv2.COLOR_RGB2GRAY)
+mag_spec, mag_spec_filt, fft_reconstructed = apply_fft_lowpass(fft_gray_input, radius=50)
+
+
+# --- 7. Keskinleştirme ve Enterpolasyon ---
+
+def unsharp_mask(image, sigma=1.0, strength=1.5):
+    """
+    7.1 Unsharp Masking ile Keskinleştirme
+    Formül: Sharpened = Original + Strength * (Original - Blurred)
+    """
+    # Gaussian Blur ile bulanık versiyonu al
+    blurred = cv2.GaussianBlur(image, (0, 0), sigma)
+    # Ağırlıklı toplama (addWeighted) kullanarak formülü uygula
+    sharpened = cv2.addWeighted(image, 1.0 + strength, blurred, -strength, 0)
+    return sharpened
+
+# 7.1 Keskinleştirme Uygulama
+sharp_rgb = unsharp_mask(original_rgb)
+sharp_gray = unsharp_mask(original_gray)
+
+# 7.2 Bicubic Enterpolasyon (2 Kat Büyütme)
+height, width = original_rgb.shape[:2]
+new_dim = (width * 2, height * 2)
+
+resized_rgb = cv2.resize(sharp_rgb, new_dim, interpolation=cv2.INTER_CUBIC)
+resized_gray = cv2.resize(sharp_gray, new_dim, interpolation=cv2.INTER_CUBIC)
+
+
+# --- GÖRSELLEŞTİRME ---
+
+# 1. FFT Sonuçları
+plt.figure(figsize=(18, 6))
+plt.subplot(1, 4, 1); plt.imshow(fft_gray_input, cmap='gray'); plt.title("Giriş (Gray)")
+plt.axis('off')
+plt.subplot(1, 4, 2); plt.imshow(mag_spec, cmap='gray'); plt.title("Frekans Spektrumu")
+plt.axis('off')
+plt.subplot(1, 4, 3); plt.imshow(mag_spec_filt, cmap='gray'); plt.title("Filtrelenmiş Spektrum (LPF)")
+plt.axis('off')
+plt.subplot(1, 4, 4); plt.imshow(fft_reconstructed, cmap='gray'); plt.title("Ters FFT Sonucu (Bulanık)")
+plt.axis('off')
+plt.show()
+
+# 2. Keskinleştirme ve Resize Sonuçları
+plt.figure(figsize=(18, 10))
+
+# RGB Keskinleştirme
+plt.subplot(2, 3, 1); plt.imshow(original_rgb); plt.title("Orijinal RGB")
+plt.axis('off')
+plt.subplot(2, 3, 2); plt.imshow(sharp_rgb); plt.title("Unsharp Masking RGB")
+plt.axis('off')
+plt.subplot(2, 3, 3); plt.imshow(resized_rgb); plt.title("Bicubic Resize (2x) RGB")
+plt.axis('off')
+
+# Gray Keskinleştirme
+plt.subplot(2, 3, 4); plt.imshow(original_gray, cmap='gray'); plt.title("Orijinal Gray")
+plt.axis('off')
+plt.subplot(2, 3, 5); plt.imshow(sharp_gray, cmap='gray'); plt.title("Unsharp Masking Gray")
+plt.axis('off')
+plt.subplot(2, 3, 6); plt.imshow(resized_gray, cmap='gray'); plt.title("Bicubic Resize (2x) Gray")
+plt.axis('off')
+
+plt.tight_layout()
+plt.show()
+
+print(f"Orijinal Boyut: {original_rgb.shape}")
+print(f"Yeni Boyut (Interpolasyon): {resized_rgb.shape}")
